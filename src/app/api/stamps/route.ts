@@ -1,19 +1,11 @@
-
 import { filterStamps } from "@/lib/filter-stamps";
-import {
-  getCatalogueStamps,
-  createCatalogueStamp,
-  CatalogueWriteError,
-} from "@/lib/data/stamps";
+import { getCatalogueStamps, createCatalogueStamp } from "@/lib/data/stamps";
 import { stampYearSchema } from "@/lib/stamp-query-schema";
-import {
-  apiList,
-  apiError,
-  apiSuccess,
-} from "@/lib/api/responses";
-import { Prisma } from "@/generated/prisma/client";
+import { apiList, apiError, apiSuccess } from "@/lib/api/responses";
 import { createStampSchema } from "@/lib/stamp-mutation-schema";
 import { catalogueMutationsAllowed } from "@/lib/api/mutation-guard";
+import { parseJsonRequest } from "@/lib/api/request";
+import { handleCatalogueWriteError } from "@/lib/api/catalogue-errors";
 
 export const runtime = "nodejs";
 
@@ -25,16 +17,10 @@ export async function GET(request: Request) {
   const rawYear = url.searchParams.get("year")?.trim();
 
   // Validate the optional year filter.
-  const yearResult = stampYearSchema.safeParse(
-    rawYear || undefined,
-  );
+  const yearResult = stampYearSchema.safeParse(rawYear || undefined);
 
   if (!yearResult.success) {
-    return apiError(
-      "INVALIDID_YEAR",
-      "Enter a valid stamp year",
-      400,
-    );
+    return apiError("INVALIDID_YEAR", "Enter a valid stamp year", 400);
   }
 
   try {
@@ -51,10 +37,7 @@ export async function GET(request: Request) {
     return apiList(filteredStamps);
   } catch (error: unknown) {
     // Detailed database errors remain on the server.
-    console.error(
-      "Could not load stamps from PostgreSQL.",
-      error,
-    );
+    console.error("Could not load stamps from PostgreSQL.", error);
 
     return apiError(
       "DATABASE_ERROR",
@@ -64,15 +47,12 @@ export async function GET(request: Request) {
   }
 }
 
-
 /**
  * POST /api/stamps
  *
  * Creates a shared catalogue stamp.
  */
-export async function POST(
-  request: Request,
-): Promise<Response> {
+export async function POST(request: Request): Promise<Response> {
   // Temporary development-only mutation guard.
   if (!catalogueMutationsAllowed()) {
     return apiError(
@@ -82,35 +62,15 @@ export async function POST(
     );
   }
 
-  // Only accept JSON request bodies.
-  const contentType = request.headers
-    .get("content-type")
-    ?.split(";")[0]
-    .trim()
-    .toLowerCase();
+  // Parse the JSON request.
+  const parsed = await parseJsonRequest(request);
 
-  if (contentType !== "application/json") {
-    return apiError(
-      "INVALID_CONTENT_TYPE",
-      "Send the request as application/json.",
-      400,
-    );
-  }
-
-  let body: unknown;
-
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(
-      "INVALID_JSON",
-      "The request body must contain valid JSON.",
-      400,
-    );
+  if (!parsed.success) {
+    return parsed.response;
   }
 
   // Validate incoming data before writing.
-  const result = createStampSchema.safeParse(body);
+  const result = createStampSchema.safeParse(parsed.data);
 
   if (!result.success) {
     return apiError(
@@ -121,9 +81,7 @@ export async function POST(
   }
 
   try {
-    const stamp = await createCatalogueStamp(
-      result.data,
-    );
+    const stamp = await createCatalogueStamp(result.data);
 
     const response = apiSuccess(stamp, 201);
 
@@ -134,47 +92,6 @@ export async function POST(
 
     return response;
   } catch (error: unknown) {
-    // Expected business validation errors.
-    if (error instanceof CatalogueWriteError) {
-      return apiError(
-        error.code,
-        error.message,
-        400,
-      );
-    }
-
-    // Known Prisma database errors.
-    if (
-      error instanceof
-      Prisma.PrismaClientKnownRequestError
-    ) {
-      if (error.code === "P2002") {
-        return apiError(
-          "DUPLICATE_CATALOGUE_REFERENCE",
-          "A catalogue record or reference already exists.",
-          409,
-        );
-      }
-
-      if (error.code === "P2003") {
-        return apiError(
-          "RELATION_CONFLICT",
-          "A related catalogue record has changed.",
-          409,
-        );
-      }
-    }
-
-    // Unexpected database errors remain private.
-    console.error(
-      "Could not create the catalogue stamp.",
-      error,
-    );
-
-    return apiError(
-      "DATABASE_ERROR",
-      "Could not create the stamp. Try again later.",
-      500,
-    );
+    return handleCatalogueWriteError(error, "create");
   }
 }

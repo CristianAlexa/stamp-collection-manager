@@ -6,6 +6,9 @@ import type { StampDetail } from "@/types/stamp-detail";
 import { getEffectiveStampColour } from "@/lib/stamp-colour";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CreateStampInput, UpdateStampInput } from "@/lib/stamp-mutation-schema";
+import { CatalogueWriteError } from "./catalogue-write-error";
+
+export { CatalogueWriteError } from "./catalogue-write-error";
 
 /**
  * Retrieves shared catalogue stamps.
@@ -271,36 +274,6 @@ export async function getCatalogueStampDetail(
     })),
   };
 }
-
-
-/**
- * Represents an expected catalogue relationship error.
- */
-
-
-/**
- * Represents an expected catalogue write error.
- */
-export class CatalogueWriteError extends Error {
-  constructor(
-    public readonly code:
-      | "COUNTRY_NOT_FOUND"
-      | "CATALOGUE_NOT_FOUND"
-      | "STAMP_NOT_FOUND"
-      | "CATALOGUE_REFERENCE_IN_USE"
-      | "INVALID_ISSUE_DATE"
-      | "STAMP_IN_COLLECTION"
-      | "STAMP_HAS_VARIANTS"
-      | "STAMP_HAS_IMAGES"
-      | "STAMP_HAS_VALUATIONS",
-    message: string,
-  ) {
-    super(message);
-    this.name = "CatalogueWriteError";
-  }
-}
-
-
 
 /**
  * Resolves catalogue codes into database IDs.

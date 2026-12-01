@@ -16,31 +16,21 @@ import {
 
 import type {
   ApiSuccessResponse,
-  ApiErrorResponse,
 } from "../../src/types/api";
 
 import type {
   StampDetail,
 } from "../../src/types/stamp-detail";
 
+import {
+  assertCrudTestEnvironment,
+  assertError,
+} from "./helpers/catalogue-test-utils";
+
+import { cleanupCatalogueFixtures } from "./helpers/catalogue-fixtures";
+
 // Refuse to run against any non-test database.
-const databaseUrl = new URL(
-  process.env.DATABASE_URL ?? "",
-);
-
-assert.equal(process.env.NODE_ENV, "test");
-assert.equal(databaseUrl.protocol, "postgresql:");
-assert.equal(databaseUrl.hostname, "127.0.0.1");
-assert.equal(databaseUrl.port, "5434");
-assert.equal(
-  databaseUrl.pathname,
-  "/stamp_collection_test",
-);
-
-assert.equal(
-  process.env.ALLOW_DEV_MUTATIONS,
-  "true",
-);
+assertCrudTestEnvironment();
 
 // Unique marker for records created by this test run.
 const marker = `CRUD-TEST-${randomUUID()}`;
@@ -90,23 +80,6 @@ function post(payload: unknown) {
 }
 
 /**
- * Verifies a standardised API error.
- */
-async function assertError(
-  response: Response,
-  status: number,
-  code: string,
-) {
-  assert.equal(response.status, status);
-
-  const body: ApiErrorResponse =
-    await response.json();
-
-  assert.equal(body.error.code, code);
-  assert.ok(body.error.message);
-}
-
-/**
  * Removes only records belonging to this test run.
  */
 afterEach(async () => {
@@ -121,28 +94,11 @@ afterEach(async () => {
 
   const ids = stamps.map((stamp) => stamp.id);
 
-  if (ids.length === 0) {
-    return;
-  }
-
-  await prisma.$transaction([
-    prisma.catalogueReference.deleteMany({
-      where: {
-        stampId: {
-          in: ids,
-        },
-      },
-    }),
-
-    prisma.stamp.deleteMany({
-      where: {
-        id: {
-          in: ids,
-        },
-      },
-    }),
-  ]);
+  await cleanupCatalogueFixtures(ids);
 });
+
+
+
 
 after(async () => {
   await prisma.$disconnect();
@@ -468,5 +424,82 @@ test("mutation guard rejects production and unapproved databases", () => {
       DATABASE_URL: undefined,
     }),
     false,
+  );
+});
+
+test("rejects a valid JSON null payload", async () => {
+  const response = await post(null);
+
+  await assertError(
+    response,
+    400,
+    "INVALID_STAMP_DATA",
+  );
+});
+
+test("rejects a valid JSON array payload", async () => {
+  const response = await post([]);
+
+  await assertError(
+    response,
+    400,
+    "INVALID_STAMP_DATA",
+  );
+});
+
+
+test("checks mutation permission before parsing POST requests", async () => {
+  const original = process.env.ALLOW_DEV_MUTATIONS;
+
+  try {
+    delete process.env.ALLOW_DEV_MUTATIONS;
+
+    const response = await POST(
+      new Request("http://localhost/api/stamps", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: "{invalid-json",
+      }),
+    );
+
+    await assertError(
+      response,
+      403,
+      "MUTATIONS_DISABLED",
+    );
+  } finally {
+    if (original === undefined) {
+      delete process.env.ALLOW_DEV_MUTATIONS;
+    } else {
+      process.env.ALLOW_DEV_MUTATIONS = original;
+    }
+  }
+});
+
+
+test("creates a stamp with a JSON charset content type", async () => {
+  const response = await POST(
+    new Request("http://localhost/api/stamps", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body: JSON.stringify(fixture()),
+    }),
+  );
+
+  assert.equal(response.status, 201);
+
+  const body: ApiSuccessResponse<StampDetail> =
+    await response.json();
+
+  assert.ok(body.data.id);
+  assert.equal(body.data.description, marker);
+
+  assert.equal(
+    response.headers.get("Location"),
+    `/api/stamps/${encodeURIComponent(body.data.id)}`,
   );
 });

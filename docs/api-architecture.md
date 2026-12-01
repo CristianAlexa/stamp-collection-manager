@@ -299,16 +299,72 @@ authentication and authorisation.
 Forced deletion is intentionally unsupported.
 
 
+
 ## 6. Validation and Error Handling
 
 Incoming data must be validated before database mutations.
 
-Detailed database errors must remain in server logs.
+### Shared JSON Request Parsing
+
+JSON request parsing is centralised in:
+
+`src/lib/api/request.ts`
+
+The `parseJsonRequest()` utility:
+
+- Validates the request content type.
+- Supports JSON content types with charset parameters.
+- Supports case-insensitive JSON content types.
+- Rejects malformed or empty JSON request bodies.
+- Returns parsed data as unknown for subsequent schema validation.
+
+JSON parsing and Zod schema validation remain separate
+responsibilities.
+
+Valid JSON containing invalid stamp data returns
+INVALID_STAMP_DATA rather than INVALID_JSON.
+
+### Centralised Catalogue Error Handling
+
+Catalogue business errors are defined in:
+
+`src/lib/data/catalogue-write-error.ts`
+
+HTTP error mapping is centralised in:
+
+`src/lib/api/catalogue-errors.ts`
+
+The `handleCatalogueWriteError()` utility is shared by
+the POST, PATCH and DELETE catalogue endpoints.
+
+It translates catalogue business errors and recognised
+Prisma errors into standardised HTTP responses.
+
+Existing endpoint-specific error contracts are preserved.
+
+Unexpected errors are logged on the server and return
+a generic DATABASE_ERROR response.
+
 API responses must not expose database credentials,
 internal queries or stack traces.
 
+### Mutation Request Processing Order
+
+Catalogue mutation endpoints follow this sequence:
+
+1. Check development mutation permission.
+2. Validate the stamp identifier where applicable.
+3. Parse the JSON request where applicable.
+4. Validate the request data using Zod.
+5. Execute the data access operation.
+6. Return a standardised success or error response.
+
+The mutation guard must execute before request
+validation or database operations.
+
 The existing INVALIDID_YEAR error code is retained
 for compatibility. See technical debt item APP-001.
+
 
 ## 7. Security
 
@@ -340,59 +396,164 @@ authentication and authorisation are implemented.
 This guard is not a replacement for user authentication.
 
 
+
 ## 8. Testing
 
-API response utilities are covered by automated unit tests.
+The application uses automated unit tests, database
+integration tests and SQL migration regression tests.
 
-Catalogue endpoints will receive additional integration
-tests during Sprint 08.
+### 8.1 Unit Testing
 
+Unit tests execute without a database connection.
 
-Catalogue creation tests use unique temporary fixture
-markers and clean up created catalogue references
-and stamps after each test.
+Coverage includes:
 
-Integration test files execute sequentially to avoid
+- Stamp filtering.
+- Catalogue and variant colour resolution.
+- Standardised API responses.
+- JSON request parsing.
+- Catalogue business and Prisma error mapping.
+- Integration test safety and assertion utilities.
+
+Run all unit tests using:
+
+`npm test`
+
+### 8.2 Database Integration Testing
+
+Integration tests execute against an isolated PostgreSQL
+database running in the db-test Docker container.
+
+The integration test database is:
+
+- Host: 127.0.0.1
+- Port: 5434
+- Database: stamp_collection_test
+
+Integration test files execute sequentially to prevent
 interference between CRUD tests and seeded read tests.
 
 The development database is not used by automated
 CRUD integration tests.
 
-Catalogue update tests track temporary stamp and
-catalogue edition IDs for targeted fixture cleanup.
+Run all integration tests using:
 
-Tests cover partial updates, nullable characteristics,
-immutable fields, catalogue reference preservation,
-historical valuation protection, transaction rollback,
-issue date consistency and mutation restrictions.
+`npm run test:integration`
 
+### 8.3 Shared Integration Test Utilities
 
-### Catalogue Deletion Testing
+Reusable test utilities are located in:
 
-Catalogue deletion tests use isolated temporary
+`tests/integration/helpers/catalogue-test-utils.ts`
+
+The shared utilities provide:
+
+- assertCrudTestEnvironment(): verifies the approved
+  test environment and database configuration.
+- assertError(): verifies standardised HTTP error
+  responses.
+
+The utilities are independently covered by unit tests.
+
+### 8.4 Fixture Management and Isolation
+
+Shared fixture cleanup is implemented in:
+
+`tests/integration/helpers/catalogue-fixtures.ts`
+
+The cleanupCatalogueFixtures() utility removes temporary
+records in dependency-safe order within a single
+Prisma transaction.
+
+Database safety checks are repeated before cleanup.
+
+Creation tests identify temporary stamps using unique
+fixture markers.
+
+Update and deletion tests explicitly track temporary
 stamp and catalogue edition identifiers.
 
-The ten automated tests cover:
+Only temporary fixture identifiers may be supplied
+to the cleanup utility.
 
-- Successful deletion with HTTP 204.
-- Removal of unused catalogue references.
-- Removal of stamp-to-theme associations.
-- Preservation of reusable definitions.
-- Invalid and unknown stamp identifiers.
-- Personal collection and image protection.
-- Stamp variation protection.
-- Catalogue image protection.
+Fixture identifiers are cleared only after successful
+cleanup.
+
+The cleanup utility is intended exclusively for testing.
+It must not be used by production catalogue endpoints.
+
+### 8.5 Catalogue API Regression Coverage
+
+Catalogue integration tests cover:
+
+- Successful catalogue creation, retrieval, updates
+  and deletion.
+- Multiple international catalogue references.
+- Optional and nullable catalogue characteristics.
+- Invalid identifiers and unknown records.
+- Invalid JSON and unsupported content types.
+- Valid JSON containing invalid data structures.
+- JSON content types with charset parameters.
+- Mutation permission restrictions and precedence.
+- Immutable catalogue fields.
+- Duplicate catalogue reference conflicts.
 - Historical valuation protection.
-- Mutation permission restrictions.
-- Database-level transaction rollback.
+- Issue date consistency.
+- Protected collection items, variations and images.
+- Transaction rollback and database integrity.
+- Preservation of reusable catalogue definitions.
 
-Fixture cleanup removes only records belonging
-to the test suite, in dependency-safe order.
+### 8.6 Automated Test Coverage
 
-All 60 integration and seed safety tests passed
-in two consecutive executions, confirming test
-repeatability.
+| Test group | Tests |
+|---|---:|
+| Stamp filtering | 6 |
+| Stamp colour resolution | 9 |
+| API response utilities | 7 |
+| JSON request parsing | 8 |
+| Catalogue error handling | 25 |
+| Integration test utilities | 16 |
+| Total unit tests | 71 |
+| Catalogue creation | 14 |
+| Catalogue update | 16 |
+| Catalogue deletion | 11 |
+| Data access and retrieval | 21 |
+| Seed safety | 7 |
+| Total integration tests | 69 |
+| Total automated Node.js tests | 140 |
 
+### 8.7 Migration Regression Testing
+
+Historical database migrations are verified using:
+
+`npm run test:migrations`
+
+The migration regression script creates a temporary
+database inside the isolated test container.
+
+All nine historical migrations and eight SQL regression
+assertion groups passed.
+
+SQL regression assertion groups are counted separately
+from the automated Node.js test suite.
+
+### 8.8 Verification Results
+
+Week 08, Day 6 verification confirmed:
+
+- All 71 unit tests passed.
+- All 69 integration tests passed.
+- All eight SQL regression assertion groups passed.
+- No marked temporary stamps or catalogue editions
+  remained after integration testing.
+- Inspected seeded record counts remained unchanged.
+- TypeScript and ESLint checks passed.
+- Prisma schema validation passed.
+- All nine database migrations were applied.
+- The Next.js production build completed successfully.
+
+The PostgreSQL driver deprecation warning remains
+documented under technical debt item DB-011.
 
 ## 9. Review History
 
@@ -403,3 +564,4 @@ repeatability.
 | Week 08, Day 3 | Catalogue creation, transaction handling and mutation guard |
 | Week 08, Day 4 | Transactional catalogue updates and historical valuation protection |
 | Week 08, Day 5 | Safe catalogue deletion and dependency protection |
+| Week 08, Day 6 | Shared request parsing, centralised error handling, reusable test utilities and API regression hardening |

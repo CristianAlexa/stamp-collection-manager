@@ -1,41 +1,19 @@
-
 import assert from "node:assert/strict";
-import {
-  after,
-  afterEach,
-  before,
-  test,
-} from "node:test";
+import { after, afterEach, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 
 import { prisma } from "../../src/lib/prisma";
-import {
-  DELETE,
-  GET,
-} from "../../src/app/api/stamps/[id]/route";
+import { DELETE, GET } from "../../src/app/api/stamps/[id]/route";
 
-import type {
-  ApiErrorResponse,
-} from "../../src/types/api";
+import {
+  assertCrudTestEnvironment,
+  assertError,
+} from "./helpers/catalogue-test-utils";
+
+import { cleanupCatalogueFixtures } from "./helpers/catalogue-fixtures";
 
 // Protect the development database.
-const databaseUrl = new URL(
-  process.env.DATABASE_URL ?? "",
-);
-
-assert.equal(process.env.NODE_ENV, "test");
-assert.equal(databaseUrl.protocol, "postgresql:");
-assert.equal(databaseUrl.hostname, "127.0.0.1");
-assert.equal(databaseUrl.port, "5434");
-assert.equal(
-  databaseUrl.pathname,
-  "/stamp_collection_test",
-);
-
-assert.equal(
-  process.env.ALLOW_DEV_MUTATIONS,
-  "true",
-);
+assertCrudTestEnvironment();
 
 const marker = `DELETE-TEST-${randomUUID()}`;
 
@@ -49,28 +27,27 @@ let collectorId: string;
 let currencyId: string;
 
 before(async () => {
-  const [country, sg, sc, collector, currency] =
-    await Promise.all([
-      prisma.country.findUniqueOrThrow({
-        where: { name: "Great Britain" },
-      }),
+  const [country, sg, sc, collector, currency] = await Promise.all([
+    prisma.country.findUniqueOrThrow({
+      where: { name: "Great Britain" },
+    }),
 
-      prisma.catalogue.findUniqueOrThrow({
-        where: { code: "SG" },
-      }),
+    prisma.catalogue.findUniqueOrThrow({
+      where: { code: "SG" },
+    }),
 
-      prisma.catalogue.findUniqueOrThrow({
-        where: { code: "SC" },
-      }),
+    prisma.catalogue.findUniqueOrThrow({
+      where: { code: "SC" },
+    }),
 
-      prisma.user.findFirstOrThrow({
-        orderBy: { id: "asc" },
-      }),
+    prisma.user.findFirstOrThrow({
+      orderBy: { id: "asc" },
+    }),
 
-      prisma.currency.findUniqueOrThrow({
-        where: { code: "GBP" },
-      }),
-    ]);
+    prisma.currency.findUniqueOrThrow({
+      where: { code: "GBP" },
+    }),
+  ]);
 
   countryId = country.id;
   sgId = sg.id;
@@ -80,8 +57,6 @@ before(async () => {
 
   console.log("Delete fixture marker:", marker);
 });
-
-
 
 /**
  * Creates a temporary catalogue stamp.
@@ -111,15 +86,14 @@ async function makeStamp() {
 async function fixture() {
   const stamp = await makeStamp();
 
-  const reference =
-    await prisma.catalogueReference.create({
-      data: {
-        stampId: stamp.id,
-        countryId,
-        catalogueId: sgId,
-        catalogueNumber: `${stamp.id}-SG`,
-      },
-    });
+  const reference = await prisma.catalogueReference.create({
+    data: {
+      stampId: stamp.id,
+      countryId,
+      catalogueId: sgId,
+      catalogueNumber: `${stamp.id}-SG`,
+    },
+  });
 
   return {
     stamp,
@@ -130,9 +104,7 @@ async function fixture() {
 /**
  * Creates a temporary owned stamp.
  */
-async function makeCollectionItem(
-  stampId: string,
-) {
+async function makeCollectionItem(stampId: string) {
   return prisma.collectionItem.create({
     data: {
       userId: collectorId,
@@ -148,112 +120,39 @@ async function makeCollectionItem(
  */
 function remove(id: string) {
   return DELETE(
-    new Request(
-      `http://localhost/api/stamps/${id}`,
-      {
-        method: "DELETE",
-      },
-    ),
+    new Request(`http://localhost/api/stamps/${id}`, {
+      method: "DELETE",
+    }),
     {
       params: Promise.resolve({ id }),
     },
   );
 }
 
-async function assertError(
-  response: Response,
-  status: number,
-  code: string,
-) {
-  assert.equal(response.status, status);
-
-  const body: ApiErrorResponse =
-    await response.json();
-
-  assert.equal(body.error.code, code);
-  assert.ok(body.error.message);
-}
-
 /**
  * Verifies that a protected stamp and its
  * original catalogue reference still exist.
  */
-async function assertPreserved(
-  stampId: string,
-  referenceId: string,
-) {
+async function assertPreserved(stampId: string, referenceId: string) {
   const stamp = await prisma.stamp.findUnique({
     where: { id: stampId },
   });
 
-  const reference =
-    await prisma.catalogueReference.findUnique({
-      where: { id: referenceId },
-    });
+  const reference = await prisma.catalogueReference.findUnique({
+    where: { id: referenceId },
+  });
 
   assert.ok(stamp);
   assert.ok(reference);
   assert.equal(reference.stampId, stampId);
 }
 
-
-
 /**
  * Cleans up temporary test dependencies
  * before removing their parent stamps.
  */
 afterEach(async () => {
-  const ids = [...stampIds];
-
-  await prisma.$transaction([
-    prisma.catalogueValuation.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.catalogueImage.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.collectionItem.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.stampVariant.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.stampTheme.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.catalogueReference.deleteMany({
-      where: {
-        stampId: { in: ids },
-      },
-    }),
-
-    prisma.stamp.deleteMany({
-      where: {
-        id: { in: ids },
-      },
-    }),
-
-    prisma.catalogueEdition.deleteMany({
-      where: {
-        id: { in: [...editionIds] },
-      },
-    }),
-  ]);
+  await cleanupCatalogueFixtures([...stampIds], [...editionIds]);
 
   stampIds.clear();
   editionIds.clear();
@@ -262,7 +161,6 @@ afterEach(async () => {
 after(async () => {
   await prisma.$disconnect();
 });
-
 
 test("deletes an unused catalogue stamp with no response body", async () => {
   const stamp = await makeStamp();
@@ -283,9 +181,7 @@ test("deletes an unused catalogue stamp with no response body", async () => {
   // Confirm that the GET endpoint also
   // reports that the stamp no longer exists.
   const detailResponse = await GET(
-    new Request(
-      `http://localhost/api/stamps/${stamp.id}`,
-    ),
+    new Request(`http://localhost/api/stamps/${stamp.id}`),
     {
       params: Promise.resolve({
         id: stamp.id,
@@ -293,27 +189,20 @@ test("deletes an unused catalogue stamp with no response body", async () => {
     },
   );
 
-  await assertError(
-    detailResponse,
-    404,
-    "STAMP_NOT_FOUND",
-  );
+  await assertError(detailResponse, 404, "STAMP_NOT_FOUND");
 });
-
-
 
 test("deletes unused references and theme associations", async () => {
   const { stamp, reference } = await fixture();
 
-  const secondReference =
-    await prisma.catalogueReference.create({
-      data: {
-        stampId: stamp.id,
-        countryId,
-        catalogueId: scId,
-        catalogueNumber: `${stamp.id}-SC`,
-      },
-    });
+  const secondReference = await prisma.catalogueReference.create({
+    data: {
+      stampId: stamp.id,
+      countryId,
+      catalogueId: scId,
+      catalogueNumber: `${stamp.id}-SC`,
+    },
+  });
 
   const theme = await prisma.theme.findFirstOrThrow({
     orderBy: {
@@ -339,26 +228,21 @@ test("deletes unused references and theme associations", async () => {
 
   assert.equal(stored, null);
 
-  const references =
-    await prisma.catalogueReference.count({
-      where: {
-        id: {
-          in: [
-            reference.id,
-            secondReference.id,
-          ],
-        },
+  const references = await prisma.catalogueReference.count({
+    where: {
+      id: {
+        in: [reference.id, secondReference.id],
       },
-    });
+    },
+  });
 
   assert.equal(references, 0);
 
-  const themeAssociations =
-    await prisma.stampTheme.count({
-      where: {
-        stampId: stamp.id,
-      },
-    });
+  const themeAssociations = await prisma.stampTheme.count({
+    where: {
+      stampId: stamp.id,
+    },
+  });
 
   assert.equal(themeAssociations, 0);
 
@@ -387,7 +271,6 @@ test("deletes unused references and theme associations", async () => {
   );
 });
 
-
 test("returns 404 for missing or already deleted stamps", async () => {
   await assertError(
     await remove(`missing-${randomUUID()}`),
@@ -403,31 +286,19 @@ test("returns 404 for missing or already deleted stamps", async () => {
 
   const second = await remove(stamp.id);
 
-  await assertError(
-    second,
-    404,
-    "STAMP_NOT_FOUND",
-  );
+  await assertError(second, 404, "STAMP_NOT_FOUND");
 });
-
 
 test("rejects invalid stamp identifiers", async () => {
   const response = await remove("stamp@004");
 
-  await assertError(
-    response,
-    400,
-    "INVALID_STAMP_ID",
-  );
+  await assertError(response, 400, "INVALID_STAMP_ID");
 });
-
 
 test("protects personal collection items and their images", async () => {
   const { stamp, reference } = await fixture();
 
-  const item = await makeCollectionItem(
-    stamp.id,
-  );
+  const item = await makeCollectionItem(stamp.id);
 
   const image = await prisma.collectionImage.create({
     data: {
@@ -440,52 +311,30 @@ test("protects personal collection items and their images", async () => {
 
   const response = await remove(stamp.id);
 
-  await assertError(
-    response,
-    409,
-    "STAMP_IN_COLLECTION",
-  );
+  await assertError(response, 409, "STAMP_IN_COLLECTION");
 
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 
-  const storedItem =
-    await prisma.collectionItem.findUniqueOrThrow({
-      where: {
-        id: item.id,
-      },
-    });
+  const storedItem = await prisma.collectionItem.findUniqueOrThrow({
+    where: {
+      id: item.id,
+    },
+  });
 
-  assert.equal(
-    storedItem.userId,
-    collectorId,
-  );
+  assert.equal(storedItem.userId, collectorId);
 
-  assert.equal(
-    storedItem.stampId,
-    stamp.id,
-  );
+  assert.equal(storedItem.stampId, stamp.id);
 
-  const storedImage =
-    await prisma.collectionImage.findUniqueOrThrow({
-      where: {
-        id: image.id,
-      },
-    });
+  const storedImage = await prisma.collectionImage.findUniqueOrThrow({
+    where: {
+      id: image.id,
+    },
+  });
 
-  assert.equal(
-    storedImage.collectionItemId,
-    item.id,
-  );
+  assert.equal(storedImage.collectionItemId, item.id);
 
-  assert.equal(
-    storedImage.storageKey,
-    image.storageKey,
-  );
+  assert.equal(storedImage.storageKey, image.storageKey);
 });
-
 
 test("protects catalogue stamp variations", async () => {
   const { stamp, reference } = await fixture();
@@ -500,28 +349,17 @@ test("protects catalogue stamp variations", async () => {
 
   const response = await remove(stamp.id);
 
-  await assertError(
-    response,
-    409,
-    "STAMP_HAS_VARIANTS",
-  );
+  await assertError(response, 409, "STAMP_HAS_VARIANTS");
 
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 
-  const storedVariant =
-    await prisma.stampVariant.findUniqueOrThrow({
-      where: {
-        id: variant.id,
-      },
-    });
+  const storedVariant = await prisma.stampVariant.findUniqueOrThrow({
+    where: {
+      id: variant.id,
+    },
+  });
 
-  assert.equal(
-    storedVariant.stampId,
-    stamp.id,
-  );
+  assert.equal(storedVariant.stampId, stamp.id);
 
   assert.equal(storedVariant.colour, "Red");
 });
@@ -540,35 +378,20 @@ test("protects shared catalogue images", async () => {
 
   const response = await remove(stamp.id);
 
-  await assertError(
-    response,
-    409,
-    "STAMP_HAS_IMAGES",
-  );
+  await assertError(response, 409, "STAMP_HAS_IMAGES");
 
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 
-  const storedImage =
-    await prisma.catalogueImage.findUniqueOrThrow({
-      where: {
-        id: image.id,
-      },
-    });
+  const storedImage = await prisma.catalogueImage.findUniqueOrThrow({
+    where: {
+      id: image.id,
+    },
+  });
 
-  assert.equal(
-    storedImage.stampId,
-    stamp.id,
-  );
+  assert.equal(storedImage.stampId, stamp.id);
 
-  assert.equal(
-    storedImage.storageKey,
-    image.storageKey,
-  );
+  assert.equal(storedImage.storageKey, image.storageKey);
 });
-
 
 test("protects historical catalogue valuations", async () => {
   const { stamp, reference } = await fixture();
@@ -586,58 +409,37 @@ test("protects historical catalogue valuations", async () => {
     },
   });
 
-  const valuation =
-    await prisma.catalogueValuation.create({
-      data: {
-        catalogueId: sgId,
-        catalogueReferenceId: reference.id,
-        editionId: edition.id,
-        stampId: stamp.id,
-        status: "USED",
-        amount: "25.50",
-        currencyId,
-      },
-    });
+  const valuation = await prisma.catalogueValuation.create({
+    data: {
+      catalogueId: sgId,
+      catalogueReferenceId: reference.id,
+      editionId: edition.id,
+      stampId: stamp.id,
+      status: "USED",
+      amount: "25.50",
+      currencyId,
+    },
+  });
 
   const response = await remove(stamp.id);
 
-  await assertError(
-    response,
-    409,
-    "STAMP_HAS_VALUATIONS",
-  );
+  await assertError(response, 409, "STAMP_HAS_VALUATIONS");
 
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 
-  const storedValuation =
-    await prisma.catalogueValuation.findUniqueOrThrow({
-      where: {
-        id: valuation.id,
-      },
-    });
+  const storedValuation = await prisma.catalogueValuation.findUniqueOrThrow({
+    where: {
+      id: valuation.id,
+    },
+  });
 
-  assert.equal(
-    storedValuation.catalogueReferenceId,
-    reference.id,
-  );
+  assert.equal(storedValuation.catalogueReferenceId, reference.id);
 
-  assert.equal(
-    storedValuation.amount.toFixed(2),
-    "25.50",
-  );
+  assert.equal(storedValuation.amount.toFixed(2), "25.50");
 
-  assert.equal(
-    storedValuation.currencyId,
-    currencyId,
-  );
+  assert.equal(storedValuation.currencyId, currencyId);
 
-  assert.equal(
-    storedValuation.editionId,
-    edition.id,
-  );
+  assert.equal(storedValuation.editionId, edition.id);
 
   assert.ok(
     await prisma.catalogueEdition.findUnique({
@@ -651,19 +453,14 @@ test("protects historical catalogue valuations", async () => {
 test("rejects deletion without explicit mutation permission", async () => {
   const { stamp, reference } = await fixture();
 
-  const original =
-    process.env.ALLOW_DEV_MUTATIONS;
+  const original = process.env.ALLOW_DEV_MUTATIONS;
 
   try {
     delete process.env.ALLOW_DEV_MUTATIONS;
 
     const response = await remove(stamp.id);
 
-    await assertError(
-      response,
-      403,
-      "MUTATIONS_DISABLED",
-    );
+    await assertError(response, 403, "MUTATIONS_DISABLED");
   } finally {
     if (original === undefined) {
       delete process.env.ALLOW_DEV_MUTATIONS;
@@ -672,19 +469,13 @@ test("rejects deletion without explicit mutation permission", async () => {
     }
   }
 
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 });
-
 
 test("database constraints roll back partial deletion", async () => {
   const { stamp, reference } = await fixture();
 
-  const item = await makeCollectionItem(
-    stamp.id,
-  );
+  const item = await makeCollectionItem(stamp.id);
 
   // Deliberately attempt an unsafe deletion
   // directly through Prisma in the test database.
@@ -710,20 +501,31 @@ test("database constraints roll back partial deletion", async () => {
 
   // The earlier reference deletion must
   // have been rolled back.
-  await assertPreserved(
-    stamp.id,
-    reference.id,
-  );
+  await assertPreserved(stamp.id, reference.id);
 
-  const storedItem =
-    await prisma.collectionItem.findUniqueOrThrow({
-      where: {
-        id: item.id,
-      },
-    });
+  const storedItem = await prisma.collectionItem.findUniqueOrThrow({
+    where: {
+      id: item.id,
+    },
+  });
 
-  assert.equal(
-    storedItem.stampId,
-    stamp.id,
-  );
+  assert.equal(storedItem.stampId, stamp.id);
+});
+
+test("checks mutation permission before validating DELETE requests", async () => {
+  const original = process.env.ALLOW_DEV_MUTATIONS;
+
+  try {
+    delete process.env.ALLOW_DEV_MUTATIONS;
+
+    const response = await remove("");
+
+    await assertError(response, 403, "MUTATIONS_DISABLED");
+  } finally {
+    if (original === undefined) {
+      delete process.env.ALLOW_DEV_MUTATIONS;
+    } else {
+      process.env.ALLOW_DEV_MUTATIONS = original;
+    }
+  }
 });

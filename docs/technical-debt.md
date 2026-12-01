@@ -26,8 +26,9 @@ This document tracks known technical debt, architectural improvements and outsta
 | DB-006 | Catalogue-specific valuation classifications | Medium | Open |
 | DB-007 | Automated database integration tests | High | Completed — Week 07 |
 | DB-008 | Move catalogue filtering and pagination into PostgreSQL | Medium | Open |
-| DB-009 | Isolate integration test fixtures and implement test cleanup for CRUD tests | Medium | Open |
+| DB-009 | Isolate integration test fixtures and implement test cleanup for CRUD tests | Medium | Completed — Week 08, Day 6 |
 | DB-010 | Separate production reference-data seeding from development sample data | High | Open |
+| DB-011 | Prisma PostgreSQL adapter concurrent query deprecation | Medium | Open — upstream issue |
 
 ### Sprint 07.5 database review
 
@@ -44,6 +45,118 @@ DB-001 remains applicable to reusable definitions other than the removed colour 
 - **Follow-up:** Automated regression protection in Step 7 (`npm run test:migrations`) covers historical denomination and colour transformations. All eight assertion groups passed on 25 November 2026, as evidenced by the supplied local terminal output.
 
 Retain the original local identifier for this resolved incident if one was already assigned in Step 5. The published baseline did not contain that identifier, so this entry does not invent a replacement.
+
+
+### DB-011 — PostgreSQL Driver Deprecation Warning
+
+- Identified: Week 08, Day 5.
+- Investigated: Week 08, Day 6.
+- Priority: Medium.
+- Status: Open — upstream dependency issue.
+
+Affected dependency versions:
+
+- Prisma Client: 7.10.1
+- Prisma PostgreSQL adapter: 7.10.1
+- PostgreSQL driver (pg): 8.23.1
+
+#### Symptoms
+
+The PostgreSQL driver emits a deprecation warning
+when a query is submitted while the same client
+is already executing another query.
+
+The warning occurs during catalogue creation
+and update integration tests.
+
+#### Investigation
+
+Stack traces identify Prisma's query interpreter
+and PostgreSQL transaction adapter.
+
+A read-only diagnostic reproduced the warning
+when retrieving catalogue details inside an
+interactive transaction.
+
+The same query outside a transaction completed
+without warnings.
+
+All 60 integration tests passed.
+
+#### Upstream references
+
+- https://github.com/prisma/orm/issues/30925
+- https://github.com/prisma/orm/issues/29407
+
+#### Decision
+
+Retain the existing transactional architecture.
+
+Do not suppress warnings, modify installed
+dependency files or downgrade dependencies
+solely to eliminate this warning.
+
+#### Follow-up
+
+- Monitor the upstream Prisma issue.
+- Review dependency compatibility before upgrades.
+- Do not upgrade pg to version 9 until compatibility
+  has been established.
+- Repeat the diagnostic after a relevant fix.
+- Run the complete integration test suite before
+  closing this item.
+
+
+### Week 08, Day 6 database review
+
+#### DB-009 — CRUD fixture isolation and cleanup
+
+Status: Completed.
+
+Implemented shared integration test utilities providing:
+
+- Approved test database environment validation.
+- Standardised API error assertions.
+- Unique temporary fixture identification.
+- Transactional fixture cleanup in dependency-safe order.
+- Explicit tracking of temporary stamp and catalogue
+  edition identifiers.
+
+Verification confirmed:
+
+- All 71 unit tests passed.
+- All 69 integration tests passed.
+- Repeated integration test executions succeeded.
+- Zero marked temporary stamps remained.
+- Zero marked temporary catalogue editions remained.
+- Inspected seeded record counts remained unchanged.
+
+The development database remains isolated from
+automated CRUD integration tests.
+
+#### DB-011 — PostgreSQL driver deprecation warning
+
+Status: Open.
+
+The warning remains reproducible during catalogue
+creation and update integration tests.
+
+Diagnostic testing reproduced the warning when
+retrieving relational catalogue data inside an
+interactive Prisma transaction.
+
+The existing transactional architecture is retained
+to preserve database consistency.
+
+All automated tests and production build checks passed.
+
+Review Prisma and PostgreSQL driver compatibility
+before upgrading dependencies, particularly before
+adopting pg version 9.
+
+Do not suppress the warning or introduce dependency
+downgrades without a verified technical justification.
+
 
 ## 4. Authentication and Security
 
@@ -87,18 +200,20 @@ Provide optional colour suggestions without enforcing a fixed colour library. Pr
 
 Country flag rendering and dedicated country management are deferred to future feature work. Validate externally supplied flag URLs before rendering. Dedicated face value and colour filters are also deferred.
 
+
 ## 9. Technical Debt Summary
 
-The published baseline contains 19 numbered items, including completed items. The following counts cover those items plus the two Sprint 07.5 entries described above, each counted once. Reconcile any additional local items before treating this as the final register.
+The register contains 20 numbered items and two
+additional Sprint 07.5 entries.
 
 | Priority | Open | Planned | Completed / resolved | Total |
 |---|---:|---:|---:|---:|
 | Critical | 1 | 0 | 0 | 1 |
 | High | 8 | 0 | 2 | 10 |
-| Medium | 6 | 1 | 0 | 7 |
+| Medium | 6 | 1 | 1 | 8 |
 | Low | 2 | 0 | 0 | 2 |
 | Planned | 0 | 1 | 0 | 1 |
-| Total | 17 | 2 | 2 | 21 |
+| Total | 17 | 2 | 3 | 22 |
 
 ## 10. Review Policy
 
@@ -113,6 +228,7 @@ Security and ownership requirements must be resolved before production deploymen
 | Week 06 | Initial technical debt register created |
 | Week 07 | Database integration tests completed; database, API and tooling improvements recorded |
 | Sprint 07.5 | Simplified catalogue attributes; resolved the face value migration incident; implemented and locally verified automated migration regression coverage; colour autocomplete remains planned |
+| Week 08, Day 6 | Completed DB-009 through reusable CRUD fixture isolation and cleanup; recorded DB-011 PostgreSQL driver compatibility investigation |
 
 ## Related Documentation
 
