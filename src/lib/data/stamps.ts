@@ -13,12 +13,6 @@ export { CatalogueWriteError } from "./catalogue-write-error";
 /**
  * Retrieves shared catalogue stamps.
  *
- * Converts database records into the existing
- * application Stamp interface.
- */
-/**
- * Retrieves shared catalogue stamps.
- *
  * Converts database records into the application-facing
  * Stamp interface.
  */

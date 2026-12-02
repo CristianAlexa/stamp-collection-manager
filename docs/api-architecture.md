@@ -355,7 +355,7 @@ Catalogue mutation endpoints follow this sequence:
 1. Check development mutation permission.
 2. Validate the stamp identifier where applicable.
 3. Parse the JSON request where applicable.
-4. Validate the request data using Zod.
+4. Validate the request payload using Zod where applicable.
 5. Execute the data access operation.
 6. Return a standardised success or error response.
 
@@ -475,6 +475,14 @@ stamp and catalogue edition identifiers.
 
 Only temporary fixture identifiers may be supplied
 to the cleanup utility.
+
+Calling test suites are responsible for ensuring
+that supplied identifiers belong to their own
+temporary fixtures.
+
+Independent fixture ownership validation is not
+yet implemented. This improvement is tracked
+under technical debt item DB-012.
 
 Fixture identifiers are cleared only after successful
 cleanup.
