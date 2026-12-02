@@ -195,27 +195,6 @@ Verification confirmed:
 The development database remains isolated from
 automated CRUD integration tests.
 
-Status: Open.
-
-The warning remains reproducible during catalogue
-creation and update integration tests.
-
-Diagnostic testing reproduced the warning when
-retrieving relational catalogue data inside an
-interactive Prisma transaction.
-
-The existing transactional architecture is retained
-to preserve database consistency.
-
-All automated tests and production build checks passed.
-
-Review Prisma and PostgreSQL driver compatibility
-before upgrading dependencies, particularly before
-adopting pg version 9.
-
-Do not suppress the warning or introduce dependency
-downgrades without a verified technical justification.
-
 
 ### DB-012 — Independent Test Fixture Ownership Validation
 
