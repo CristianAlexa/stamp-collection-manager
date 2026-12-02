@@ -439,40 +439,6 @@ The Master Roadmap handover has been completed.
 The Week 24 MVP and Week 36 release milestones
 remain unchanged.
 
-
-### Implementation Days
-
-| Day | Acceptance criteria passed |
-|---|---:|
-| Day 1 | 8 of 8 |
-| Day 2 | 8 of 8 |
-| Day 3 | 8 of 8 |
-| Day 4 | 8 of 8 |
-| Day 5 | 8 of 8 |
-| Day 6 | 8 of 8 |
-| Total | 48 of 48 |
-
-
-### Day 7 Acceptance
-
-| Criterion | Status |
-|---|---|
-| AC-01 — Development baseline | Passed |
-| AC-02 — Source code review corrections | Passed |
-| AC-03 — Technical documentation | Passed |
-| AC-04 — Final quality verification | Passed |
-| AC-05 — Sprint review documentation | Passed |
-| AC-06 — Commit and push | Passed |
-| AC-07 — Pull request and merge | Passed |
-| AC-08 — Post-merge verification and roadmap | Roadmap handover pending |
-
-Current sprint acceptance: 55 of 56.
-
-Post-merge quality verification has passed.
-Final acceptance remains subject to completion
-of the Master Roadmap handover.
-
-
 ## 12. Next Sprint
 
 Week 09 will build on the completed catalogue API.
